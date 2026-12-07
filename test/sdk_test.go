@@ -157,3 +157,50 @@ func TestSDK_InvalidTopicRejected(t *testing.T) {
 		t.Fatalf("expected ErrInvalidPayload, got %v", err)
 	}
 }
+
+func TestSDK_EmbeddedRetentionEnforced(t *testing.T) {
+	dir := t.TempDir()
+
+	c, err := walite.Open(dir,
+		walite.WithMaxSegmentBytes(512),
+		walite.WithRetention(0, 1536, 20*time.Millisecond),
+	)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer c.Close()
+
+	payload := make([]byte, 128)
+	var lastBase uint64
+	for i := 0; i < 40; i++ {
+		base, _, err := c.Produce("events", 0, walite.Record{Value: payload})
+		if err != nil {
+			t.Fatalf("Produce %d failed: %v", i, err)
+		}
+		lastBase = base
+	}
+
+	// Wait for background cleaner to prune sealed segments exceeding MaxPartitionBytes
+	deadline := time.Now().Add(2 * time.Second)
+	var pruned bool
+	for time.Now().Before(deadline) {
+		_, err := c.Consume("events", 0, 0, 1024)
+		if errors.Is(err, walite.ErrOffsetOutOfRange) {
+			pruned = true
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !pruned {
+		t.Fatalf("expected oldest segment (offset 0) to be pruned by retention cleaner")
+	}
+
+	// Latest record must still be readable
+	recs, err := c.Consume("events", 0, lastBase, 1024)
+	if err != nil {
+		t.Fatalf("Consume latest record failed: %v", err)
+	}
+	if len(recs) != 1 || recs[0].Offset != lastBase {
+		t.Fatalf("expected record at offset %d, got %+v", lastBase, recs)
+	}
+}

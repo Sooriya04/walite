@@ -26,6 +26,9 @@ type Config struct {
 	OffsetRetentionAge  time.Duration
 	OffsetMaxBytes      uint64
 	OffsetCleanInterval time.Duration
+	MaxRetentionAge     time.Duration
+	MaxPartitionBytes   uint64
+	CleanInterval       time.Duration
 }
 
 // DefaultConfig returns production-ready default server configuration.
@@ -41,5 +44,6 @@ func DefaultConfig() Config {
 		WriteTimeout:        30 * time.Second,
 		OffsetRetentionAge:  0,
 		OffsetCleanInterval: 10 * time.Minute,
+		CleanInterval:       10 * time.Minute,
 	}
 }

@@ -126,6 +126,11 @@ func (e *embeddedBackend) getOrCreatePartition(topic string, partitionID uint32)
 			Policy:   flushPolicy,
 			Interval: e.cfg.FlushInterval,
 		},
+		Cleaner: log.CleanerConfig{
+			MaxRetentionAge:   e.cfg.MaxRetentionAge,
+			MaxPartitionBytes: e.cfg.MaxPartitionBytes,
+			CleanInterval:     e.cfg.CleanInterval,
+		},
 	})
 	if err != nil {
 		return nil, err

@@ -151,6 +151,11 @@ func NewServer(cfg Config) (*Server, error) {
 							Policy:   flushPolicy,
 							Interval: srv.cfg.FlushInterval,
 						},
+						Cleaner: log.CleanerConfig{
+							MaxRetentionAge:   srv.cfg.MaxRetentionAge,
+							MaxPartitionBytes: srv.cfg.MaxPartitionBytes,
+							CleanInterval:     srv.cfg.CleanInterval,
+						},
 					}
 
 					part, err := log.OpenPartition(partCfg)
@@ -384,6 +389,11 @@ func (s *Server) getOrCreatePartition(topic string, partitionID uint32) (*log.Pa
 		Flush: log.FlusherConfig{
 			Policy:   flushPolicy,
 			Interval: s.cfg.FlushInterval,
+		},
+		Cleaner: log.CleanerConfig{
+			MaxRetentionAge:   s.cfg.MaxRetentionAge,
+			MaxPartitionBytes: s.cfg.MaxPartitionBytes,
+			CleanInterval:     s.cfg.CleanInterval,
 		},
 	}
 

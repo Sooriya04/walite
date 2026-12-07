@@ -1076,3 +1076,40 @@ func TestServer_ConsumeCorruptRecordReturnsStatusErrCorruptRecord(t *testing.T) 
 		t.Fatalf("expected StatusErrCorruptRecord (0x0005), got 0x%04x", cResp.Status)
 	}
 }
+
+func TestServer_PartitionRetentionConfigured(t *testing.T) {
+	dir := t.TempDir()
+	cfg := Config{
+		Addr:              "127.0.0.1:0",
+		DataDir:           dir,
+		MaxSegmentBytes:   1024 * 1024,
+		MaxRetentionAge:   24 * time.Hour,
+		MaxPartitionBytes: 100 * 1024 * 1024,
+		CleanInterval:     5 * time.Minute,
+	}
+
+	srv, err := NewServer(cfg)
+	if err != nil {
+		t.Fatalf("NewServer failed: %v", err)
+	}
+	defer srv.Close()
+
+	part, err := srv.getOrCreatePartition("retention-topic", 0)
+	if err != nil {
+		t.Fatalf("getOrCreatePartition failed: %v", err)
+	}
+	cleaner := part.Cleaner()
+	if cleaner == nil {
+		t.Fatalf("expected non-nil partition Cleaner")
+	}
+	cc := cleaner.Config()
+	if cc.MaxRetentionAge != 24*time.Hour {
+		t.Fatalf("expected MaxRetentionAge 24h, got %v", cc.MaxRetentionAge)
+	}
+	if cc.MaxPartitionBytes != 100*1024*1024 {
+		t.Fatalf("expected MaxPartitionBytes 100MB, got %v", cc.MaxPartitionBytes)
+	}
+	if cc.CleanInterval != 5*time.Minute {
+		t.Fatalf("expected CleanInterval 5m, got %v", cc.CleanInterval)
+	}
+}

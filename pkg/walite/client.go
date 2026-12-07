@@ -52,6 +52,9 @@ type Config struct {
 	IndexIntervalBytes uint32
 	FlushInterval      time.Duration
 	SyncAlways         bool
+	MaxRetentionAge    time.Duration
+	MaxPartitionBytes  uint64
+	CleanInterval      time.Duration
 	DialTimeout        time.Duration
 	ReadTimeout        time.Duration
 	WriteTimeout       time.Duration
@@ -90,6 +93,15 @@ func WithFlushInterval(d time.Duration) Option {
 // WithSyncAlways enables synchronous fsync on every append in embedded mode.
 func WithSyncAlways(sync bool) Option {
 	return func(c *Config) { c.SyncAlways = sync }
+}
+
+// WithRetention configures segment retention policies for embedded partitions.
+func WithRetention(maxAge time.Duration, maxBytes uint64, cleanInterval time.Duration) Option {
+	return func(c *Config) {
+		c.MaxRetentionAge = maxAge
+		c.MaxPartitionBytes = maxBytes
+		c.CleanInterval = cleanInterval
+	}
 }
 
 // WithTimeouts sets dial, read, and write timeouts for network mode.
