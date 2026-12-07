@@ -81,11 +81,23 @@
 
 ---
 
-## Phase 5 Task Breakdown (Ahead)
+## Phase 5 Task Breakdown
 
 ### Task 5.1: Client SDK (`pkg/walite/`)
-- Public Go client library supporting `walite.Open()` (embedded engine) and `walite.Dial()` (network TCP client).
-- Idiomatic Producer and Consumer group APIs.
+- **Status:** COMPLETED (Commit `8b0d2be`)
+- **Deliverables:**
+  - `pkg/walite/client.go`, `embedded.go`, `network.go`: Public Go client library supporting `walite.Open()` (embedded engine) and `walite.Dial()` (network TCP client).
+  - Idiomatic Producer, Consumer, and Consumer Group offset APIs (`Produce`, `Consume`, `CommitOffset`, `GetOffset`, `Ping`, `Close`).
+  - `test/sdk_test.go`: Lifecycle and validation tests for both embedded and network modes.
 
-### Task 5.2: CLI Diagnostics Utility (`cmd/walite/`)
-- Segment inspector, CRC32 verifier, and throughput latency benchmarking CLI.
+### Task 5.2: CLI Diagnostics Utility (`cmd/walite/`) & Regression Benchmarks
+- **Status:** COMPLETED (Commit `f87969b`)
+- **Deliverables:**
+  - `cmd/walite/main.go`: CLI utility supporting `inspect`, `verify` (CRC32), and `bench` subcommands.
+  - `test/benchmark_test.go`: `BenchmarkAppend` asserting zero-allocation hot-path serialization (`0 B/op, 0 allocs/op`).
+
+### Key-Based Log Compaction (`__consumer_offsets`)
+- **Status:** COMPLETED (Commit `82a0e95`)
+- **Deliverables:**
+  - `internal/consumer/offset_manager.go`: `(om *OffsetManager) Compact() (int, error)` rewrites active checkpoints to the head segment, syncs to disk, and reclaims sealed historical segments via `TruncateBefore`.
+  - `test/consumer_test.go`: `TestConsumer_OffsetManagerCompactionPreservesInactiveCheckpoints` verifying segment reclamation without losing inactive consumer group checkpoints.
