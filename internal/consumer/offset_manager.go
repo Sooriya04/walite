@@ -178,6 +178,37 @@ func (om *OffsetManager) CleanSegments() (int, error) {
 	return om.partition.CleanSegments()
 }
 
+// Compact performs key-based log compaction on __consumer_offsets by rewriting the latest
+// checkpoint for each active key to the active head segment, syncing to disk, and
+// reclaiming all sealed historical segments before the compaction cutoff.
+func (om *OffsetManager) Compact() (int, error) {
+	om.mu.Lock()
+	defer om.mu.Unlock()
+
+	if om.closed {
+		return 0, os.ErrClosed
+	}
+
+	cutoffOffset := om.partition.NextOffset()
+
+	for key, cp := range om.cache {
+		rec := &log.Record{
+			Key:   encodeCheckpointKey(key),
+			Value: encodeCheckpointValue(cp.Offset, cp.Timestamp, cp.Metadata),
+		}
+		if _, err := om.partition.Append(rec); err != nil {
+			return 0, fmt.Errorf("failed to append compacted checkpoint for %s/%s/%d: %w",
+				key.GroupID, key.Topic, key.PartitionID, err)
+		}
+	}
+
+	if err := om.partition.Sync(); err != nil {
+		return 0, fmt.Errorf("failed to sync compacted checkpoints: %w", err)
+	}
+
+	return om.partition.TruncateBefore(cutoffOffset)
+}
+
 // TruncateBefore permanently removes sealed historical offset segments before targetOffset.
 func (om *OffsetManager) TruncateBefore(targetOffset uint64) (int, error) {
 	om.mu.Lock()

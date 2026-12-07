@@ -407,4 +407,80 @@ func TestConsumer_OffsetManagerClosedQueries(t *testing.T) {
 	if _, err := om.TruncateBefore(1); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("expected os.ErrClosed on TruncateBefore, got %v", err)
 	}
+	if _, err := om.Compact(); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("expected os.ErrClosed on Compact, got %v", err)
+	}
+}
+
+func TestConsumer_OffsetManagerCompactionPreservesInactiveCheckpoints(t *testing.T) {
+	tempDir := t.TempDir()
+	cfg := consumer.OffsetManagerConfig{
+		Directory:       tempDir,
+		MaxSegmentBytes: 1024,
+	}
+
+	om, err := consumer.OpenOffsetManager(cfg)
+	if err != nil {
+		t.Fatalf("failed to open offset manager: %v", err)
+	}
+
+	// Commit an inactive group early so it lands in an older sealed segment
+	if err := om.CommitOffset(consumer.Checkpoint{
+		GroupID:     "group-inactive",
+		Topic:       "orders",
+		PartitionID: 0,
+		Offset:      42,
+		Metadata:    "inactive-cp",
+	}); err != nil {
+		t.Fatalf("failed to commit inactive checkpoint: %v", err)
+	}
+
+	// Commit many updates for an active group to force segment rollovers
+	for i := 1; i <= 60; i++ {
+		if err := om.CommitOffset(consumer.Checkpoint{
+			GroupID:     "group-active",
+			Topic:       "orders",
+			PartitionID: 0,
+			Offset:      uint64(i * 10),
+			Metadata:    fmt.Sprintf("active-cp-%d", i),
+		}); err != nil {
+			t.Fatalf("failed to commit active checkpoint %d: %v", i, err)
+		}
+	}
+
+	// Compact: must reclaim sealed segments while preserving both active and inactive checkpoints
+	deleted, err := om.Compact()
+	if err != nil {
+		t.Fatalf("Compact failed: %v", err)
+	}
+	if deleted == 0 {
+		t.Fatalf("expected Compact to reclaim at least 1 sealed segment, got 0")
+	}
+
+	if err := om.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+
+	// Reopen and verify both checkpoints survived compaction
+	om2, err := consumer.OpenOffsetManager(cfg)
+	if err != nil {
+		t.Fatalf("failed to reopen offset manager: %v", err)
+	}
+	defer om2.Close()
+
+	inactiveCP, err := om2.GetCheckpoint("group-inactive", "orders", 0)
+	if err != nil {
+		t.Fatalf("expected inactive checkpoint to survive compaction, got error: %v", err)
+	}
+	if inactiveCP.Offset != 42 || inactiveCP.Metadata != "inactive-cp" {
+		t.Fatalf("unexpected inactive checkpoint after compaction: %+v", inactiveCP)
+	}
+
+	activeCP, err := om2.GetCheckpoint("group-active", "orders", 0)
+	if err != nil {
+		t.Fatalf("expected active checkpoint to survive compaction, got error: %v", err)
+	}
+	if activeCP.Offset != 600 || activeCP.Metadata != "active-cp-60" {
+		t.Fatalf("unexpected active checkpoint after compaction: %+v", activeCP)
+	}
 }
