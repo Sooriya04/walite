@@ -182,3 +182,41 @@ func (c *Client) Ping() error {
 func (c *Client) Close() error {
 	return c.b.close()
 }
+
+// ConsumeGroup resumes from the consumer group's committed offset (or 0 if uncommitted),
+// reads up to maxBytes of records, and commits the next offset if any records were read.
+func (c *Client) ConsumeGroup(groupID, topic string, partitionID uint32, maxBytes uint32) ([]Record, error) {
+	startOffset, err := c.GetOffset(groupID, topic, partitionID)
+	if err != nil {
+		if !errors.Is(err, ErrOffsetNotFound) {
+			return nil, err
+		}
+		startOffset = 0
+	}
+
+	recs, err := c.Consume(topic, partitionID, startOffset, maxBytes)
+	if err != nil {
+		return nil, err
+	}
+	if len(recs) > 0 {
+		nextOffset := recs[len(recs)-1].Offset + 1
+		if err := c.CommitOffset(groupID, topic, partitionID, nextOffset, ""); err != nil {
+			return recs, err
+		}
+	}
+	return recs, nil
+}
+
+// ConsumePartitions reads records across multiple partitions of a topic starting at each
+// partition's specified offset, returning a map of partitionID -> records.
+func (c *Client) ConsumePartitions(topic string, offsets map[uint32]uint64, maxBytes uint32) (map[uint32][]Record, error) {
+	out := make(map[uint32][]Record, len(offsets))
+	for partID, off := range offsets {
+		recs, err := c.Consume(topic, partID, off, maxBytes)
+		if err != nil {
+			return nil, err
+		}
+		out[partID] = recs
+	}
+	return out, nil
+}

@@ -204,3 +204,54 @@ func TestSDK_EmbeddedRetentionEnforced(t *testing.T) {
 		t.Fatalf("expected record at offset %d, got %+v", lastBase, recs)
 	}
 }
+
+func TestSDK_ConsumeGroupAndMultiPartition(t *testing.T) {
+	c, err := walite.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer c.Close()
+
+	// Produce to partition 0 and partition 1
+	if _, _, err := c.Produce("orders", 0,
+		walite.Record{Value: []byte("p0-r0")},
+		walite.Record{Value: []byte("p0-r1")},
+	); err != nil {
+		t.Fatalf("Produce p0 failed: %v", err)
+	}
+	if _, _, err := c.Produce("orders", 1,
+		walite.Record{Value: []byte("p1-r0")},
+	); err != nil {
+		t.Fatalf("Produce p1 failed: %v", err)
+	}
+
+	// ConsumeGroup starts at 0 and auto-commits next offset (2)
+	recs, err := c.ConsumeGroup("grp-auto", "orders", 0, 4096)
+	if err != nil {
+		t.Fatalf("ConsumeGroup failed: %v", err)
+	}
+	if len(recs) != 2 {
+		t.Fatalf("expected 2 records, got %d", len(recs))
+	}
+
+	// Produce another record on partition 0 and call ConsumeGroup again
+	if _, _, err := c.Produce("orders", 0, walite.Record{Value: []byte("p0-r2")}); err != nil {
+		t.Fatalf("Produce p0-r2 failed: %v", err)
+	}
+	recs2, err := c.ConsumeGroup("grp-auto", "orders", 0, 4096)
+	if err != nil {
+		t.Fatalf("ConsumeGroup 2 failed: %v", err)
+	}
+	if len(recs2) != 1 || recs2[0].Offset != 2 || !bytes.Equal(recs2[0].Value, []byte("p0-r2")) {
+		t.Fatalf("expected offset 2 (p0-r2), got %+v", recs2)
+	}
+
+	// ConsumePartitions across partitions 0 and 1
+	multi, err := c.ConsumePartitions("orders", map[uint32]uint64{0: 0, 1: 0}, 4096)
+	if err != nil {
+		t.Fatalf("ConsumePartitions failed: %v", err)
+	}
+	if len(multi[0]) != 3 || len(multi[1]) != 1 {
+		t.Fatalf("unexpected multi-partition counts: p0=%d p1=%d", len(multi[0]), len(multi[1]))
+	}
+}
