@@ -31,6 +31,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -133,8 +135,13 @@ func NewServer(cfg Config) (*Server, error) {
 				if !partEntry.IsDir() {
 					continue
 				}
-				var partID uint32
-				if n, _ := fmt.Sscanf(partEntry.Name(), "partition-%d", &partID); n == 1 {
+				name := partEntry.Name()
+				if !strings.HasPrefix(name, "partition-") {
+					continue
+				}
+				parsedID, err := strconv.ParseUint(strings.TrimPrefix(name, "partition-"), 10, 32)
+				if err == nil {
+					partID := uint32(parsedID)
 					flushPolicy := log.SyncNone
 					if srv.cfg.SyncAlways {
 						flushPolicy = log.SyncAlways
@@ -584,7 +591,7 @@ func (s *Server) handleConsume(conn net.Conn, payload []byte) error {
 	}
 
 	maxAllowedBytes := protocol.MaxFrameBytes - 1024
-	if req.MaxBytes > maxAllowedBytes {
+	if req.MaxBytes == 0 || req.MaxBytes > maxAllowedBytes {
 		req.MaxBytes = maxAllowedBytes
 	}
 
@@ -610,7 +617,10 @@ func (s *Server) handleConsume(conn net.Conn, payload []byte) error {
 			if errors.Is(readErr, log.ErrOffsetOutOfRange) || errors.Is(readErr, io.EOF) {
 				break
 			}
-			break
+			resp := protocol.EncodeConsumeResp(protocol.ConsumeResp{
+				Status: protocol.StatusErrUnknown,
+			})
+			return s.writeResponse(conn, protocol.OpConsumeResp, resp)
 		}
 
 		recBytes := uint32(log.HeaderSize + len(rec.Key) + len(rec.Value))

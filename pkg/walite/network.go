@@ -67,7 +67,7 @@ func statusToErr(status uint16) error {
 	}
 }
 
-func (n *networkBackend) roundTrip(opCode uint8, payload []byte) (protocol.Frame, error) {
+func (n *networkBackend) roundTrip(opCode, expectedRespOpCode uint8, payload []byte) (protocol.Frame, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
@@ -75,15 +75,26 @@ func (n *networkBackend) roundTrip(opCode uint8, payload []byte) (protocol.Frame
 		return protocol.Frame{}, ErrClosed
 	}
 	if n.cfg.WriteTimeout > 0 {
-		_ = n.conn.SetWriteDeadline(time.Now().Add(n.cfg.WriteTimeout))
+		if err := n.conn.SetWriteDeadline(time.Now().Add(n.cfg.WriteTimeout)); err != nil {
+			return protocol.Frame{}, err
+		}
 	}
 	if err := protocol.WriteFrame(n.conn, opCode, payload); err != nil {
 		return protocol.Frame{}, err
 	}
 	if n.cfg.ReadTimeout > 0 {
-		_ = n.conn.SetReadDeadline(time.Now().Add(n.cfg.ReadTimeout))
+		if err := n.conn.SetReadDeadline(time.Now().Add(n.cfg.ReadTimeout)); err != nil {
+			return protocol.Frame{}, err
+		}
 	}
-	return protocol.ReadFrame(n.conn)
+	frame, err := protocol.ReadFrame(n.conn)
+	if err != nil {
+		return protocol.Frame{}, err
+	}
+	if frame.OpCode != expectedRespOpCode {
+		return protocol.Frame{}, fmt.Errorf("walite: unexpected response opcode 0x%02x (expected 0x%02x)", frame.OpCode, expectedRespOpCode)
+	}
+	return frame, nil
 }
 
 func (n *networkBackend) produce(topic string, partitionID uint32, records []Record) (uint64, uint32, error) {
@@ -105,7 +116,7 @@ func (n *networkBackend) produce(topic string, partitionID uint32, records []Rec
 		PartitionID: partitionID,
 		Records:     logRecs,
 	})
-	frame, err := n.roundTrip(protocol.OpProduceReq, payload)
+	frame, err := n.roundTrip(protocol.OpProduceReq, protocol.OpProduceResp, payload)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -126,7 +137,7 @@ func (n *networkBackend) consume(topic string, partitionID uint32, offset uint64
 		Offset:      offset,
 		MaxBytes:    maxBytes,
 	})
-	frame, err := n.roundTrip(protocol.OpConsumeReq, payload)
+	frame, err := n.roundTrip(protocol.OpConsumeReq, protocol.OpConsumeResp, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +168,7 @@ func (n *networkBackend) commitOffset(groupID, topic string, partitionID uint32,
 		Offset:      offset,
 		Metadata:    metadata,
 	})
-	frame, err := n.roundTrip(protocol.OpCommitReq, payload)
+	frame, err := n.roundTrip(protocol.OpCommitReq, protocol.OpCommitResp, payload)
 	if err != nil {
 		return err
 	}
@@ -174,7 +185,7 @@ func (n *networkBackend) getOffset(groupID, topic string, partitionID uint32) (u
 		Topic:       topic,
 		PartitionID: partitionID,
 	})
-	frame, err := n.roundTrip(protocol.OpOffsetReq, payload)
+	frame, err := n.roundTrip(protocol.OpOffsetReq, protocol.OpOffsetResp, payload)
 	if err != nil {
 		return 0, err
 	}
@@ -190,14 +201,8 @@ func (n *networkBackend) getOffset(groupID, topic string, partitionID uint32) (u
 
 func (n *networkBackend) ping() error {
 	payload := protocol.EncodePingReq(protocol.PingReq{Echo: []byte("ping")})
-	frame, err := n.roundTrip(protocol.OpPingReq, payload)
-	if err != nil {
-		return err
-	}
-	if frame.OpCode != protocol.OpPongResp {
-		return fmt.Errorf("walite: unexpected ping response opcode 0x%02x", frame.OpCode)
-	}
-	return nil
+	_, err := n.roundTrip(protocol.OpPingReq, protocol.OpPongResp, payload)
+	return err
 }
 
 func (n *networkBackend) close() error {

@@ -484,3 +484,27 @@ func TestConsumer_OffsetManagerCompactionPreservesInactiveCheckpoints(t *testing
 		t.Fatalf("unexpected active checkpoint after compaction: %+v", activeCP)
 	}
 }
+
+func TestConsumer_CommitOffsetsAtomicOnValidationError(t *testing.T) {
+	om, err := consumer.OpenOffsetManager(consumer.OffsetManagerConfig{
+		Directory: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatalf("OpenOffsetManager failed: %v", err)
+	}
+	defer om.Close()
+
+	oversized := string(make([]byte, 65536))
+	err = om.CommitOffsets([]consumer.Checkpoint{
+		{GroupID: "g1", Topic: "t1", PartitionID: 0, Offset: 10},
+		{GroupID: "g1", Topic: oversized, PartitionID: 1, Offset: 20},
+	})
+	if !errors.Is(err, consumer.ErrInvalidCheckpoint) {
+		t.Fatalf("expected ErrInvalidCheckpoint, got %v", err)
+	}
+
+	// First checkpoint must NOT have been committed
+	if _, err := om.GetOffset("g1", "t1", 0); !errors.Is(err, consumer.ErrOffsetNotFound) {
+		t.Fatalf("expected ErrOffsetNotFound for rolled-back batch, got %v", err)
+	}
+}

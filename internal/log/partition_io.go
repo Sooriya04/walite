@@ -52,10 +52,11 @@ func (p *Partition) Append(rec *Record) (uint64, error) {
 	}
 
 	var activeToSync *Segment
+	var flusher *Flusher
 	if p.flusher != nil {
 		if p.flusher.OnAppend(encodedLen) {
 			activeToSync = p.active
-			p.flusher.ResetUnflushed()
+			flusher = p.flusher
 		}
 	}
 
@@ -67,6 +68,7 @@ func (p *Partition) Append(rec *Record) (uint64, error) {
 		if err := activeToSync.Sync(); err != nil {
 			return 0, fmt.Errorf("failed to sync active segment: %w", err)
 		}
+		flusher.ResetUnflushed()
 	}
 
 	return offset, nil

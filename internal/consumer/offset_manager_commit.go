@@ -64,28 +64,31 @@ func (om *OffsetManager) CommitOffsets(checkpoints []Checkpoint) error {
 	}
 
 	now := time.Now().UnixNano()
-	for _, cp := range checkpoints {
+	prepared := make([]Checkpoint, len(checkpoints))
+	recs := make([]*log.Record, len(checkpoints))
+	for i, cp := range checkpoints {
 		if len(cp.GroupID) > 65535 || len(cp.Topic) > 65535 || len(cp.Metadata) > 65535 {
 			return ErrInvalidCheckpoint
 		}
-
 		if cp.Timestamp == 0 {
 			cp.Timestamp = now
 		}
-
-		keyBuf := encodeCheckpointKey(cp.Key())
-		valBuf := encodeCheckpointValue(cp.Offset, cp.Timestamp, cp.Metadata)
-
-		rec := &log.Record{
-			Key:   keyBuf,
-			Value: valBuf,
+		prepared[i] = cp
+		recs[i] = &log.Record{
+			Key:   encodeCheckpointKey(cp.Key()),
+			Value: encodeCheckpointValue(cp.Offset, cp.Timestamp, cp.Metadata),
 		}
+	}
 
+	for i, rec := range recs {
 		if _, err := om.partition.Append(rec); err != nil {
+			cp := prepared[i]
 			return fmt.Errorf("failed to append batch checkpoint for %s/%s/%d: %w",
 				cp.GroupID, cp.Topic, cp.PartitionID, err)
 		}
+	}
 
+	for _, cp := range prepared {
 		om.cache[cp.Key()] = cp
 	}
 

@@ -18,6 +18,7 @@ Functions Manifest & Usage:
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -84,7 +85,7 @@ func OpenSegment(cfg SegmentConfig) (*Segment, error) {
 	logPath := filepath.Join(cfg.Directory, FormatSegmentFileName(cfg.BaseOffset, ".log"))
 	indexPath := filepath.Join(cfg.Directory, FormatSegmentFileName(cfg.BaseOffset, ".index"))
 
-	logFile, err := os.OpenFile(logPath, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0644)
+	logFile, err := os.OpenFile(logPath, os.O_RDWR|os.O_CREATE, 0644)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open segment log file: %w", err)
 	}
@@ -108,6 +109,11 @@ func OpenSegment(cfg SegmentConfig) (*Segment, error) {
 	if err := seg.recoverAndSync(); err != nil {
 		_ = seg.Close()
 		return nil, fmt.Errorf("failed to recover segment: %w", err)
+	}
+
+	if _, err := seg.logFile.Seek(0, io.SeekEnd); err != nil {
+		_ = seg.Close()
+		return nil, fmt.Errorf("failed to seek segment log file to end: %w", err)
 	}
 
 	return seg, nil

@@ -135,7 +135,7 @@ func (om *OffsetManager) replayLog() error {
 			if errors.Is(err, log.ErrOffsetOutOfRange) {
 				// If an offset was pruned between segments, advance to current oldest offset
 				curOldest := om.partition.OldestOffset()
-				if off < curOldest {
+				if curOldest > 0 && off < curOldest {
 					off = curOldest - 1
 					continue
 				}

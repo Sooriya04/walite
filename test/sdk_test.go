@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barbaravane/walite/internal/log"
+	"github.com/barbaravane/walite/internal/protocol"
 	"github.com/barbaravane/walite/internal/server"
 	"github.com/barbaravane/walite/pkg/walite"
 )
@@ -253,5 +255,32 @@ func TestSDK_ConsumeGroupAndMultiPartition(t *testing.T) {
 	}
 	if len(multi[0]) != 3 || len(multi[1]) != 1 {
 		t.Fatalf("unexpected multi-partition counts: p0=%d p1=%d", len(multi[0]), len(multi[1]))
+	}
+}
+
+func TestSDK_NilRecordEncodingSafe(t *testing.T) {
+	reqPayload := protocol.EncodeProduceReq(protocol.ProduceReq{
+		Topic:       "nil-test",
+		PartitionID: 0,
+		Records:     []*log.Record{nil, {Key: []byte("k"), Value: []byte("v")}},
+	})
+	decodedReq, err := protocol.DecodeProduceReq(reqPayload)
+	if err != nil {
+		t.Fatalf("DecodeProduceReq failed: %v", err)
+	}
+	if len(decodedReq.Records) != 1 {
+		t.Fatalf("expected 1 non-nil record, got %d", len(decodedReq.Records))
+	}
+
+	respPayload := protocol.EncodeConsumeResp(protocol.ConsumeResp{
+		Status:  protocol.StatusOK,
+		Records: []*log.Record{nil, {Offset: 1, Key: []byte("k"), Value: []byte("v")}},
+	})
+	decodedResp, err := protocol.DecodeConsumeResp(respPayload)
+	if err != nil {
+		t.Fatalf("DecodeConsumeResp failed: %v", err)
+	}
+	if len(decodedResp.Records) != 1 {
+		t.Fatalf("expected 1 non-nil record, got %d", len(decodedResp.Records))
 	}
 }

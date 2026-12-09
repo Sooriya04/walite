@@ -51,8 +51,12 @@ func (s *Segment) Append(rec *Record) (uint64, error) {
 
 	n, err := s.logFile.Write(s.appendBuf)
 	if err != nil || n != len(s.appendBuf) {
-		_ = s.logFile.Truncate(int64(pos))
-		_, _ = s.logFile.Seek(int64(pos), io.SeekStart)
+		if truncErr := s.logFile.Truncate(int64(pos)); truncErr != nil {
+			return 0, fmt.Errorf("failed to rollback log write (%v): %w", err, truncErr)
+		}
+		if _, seekErr := s.logFile.Seek(int64(pos), io.SeekStart); seekErr != nil {
+			return 0, fmt.Errorf("failed to seek log after rollback (%v): %w", err, seekErr)
+		}
 		if err != nil {
 			return 0, fmt.Errorf("failed to write record to log: %w", err)
 		}
@@ -62,8 +66,12 @@ func (s *Segment) Append(rec *Record) (uint64, error) {
 	// Sparse indexing: write index entry only after log write succeeds
 	if s.bytesSinceIdx >= s.indexInterval || s.curBytes == 0 {
 		if err := s.index.WriteEntry(relOffset, pos); err != nil {
-			_ = s.logFile.Truncate(int64(pos))
-			_, _ = s.logFile.Seek(int64(pos), io.SeekStart)
+			if truncErr := s.logFile.Truncate(int64(pos)); truncErr != nil {
+				return 0, fmt.Errorf("failed to rollback log after index error (%v): %w", err, truncErr)
+			}
+			if _, seekErr := s.logFile.Seek(int64(pos), io.SeekStart); seekErr != nil {
+				return 0, fmt.Errorf("failed to seek log after index rollback (%v): %w", err, seekErr)
+			}
 			return 0, fmt.Errorf("failed to write index entry: %w", err)
 		}
 		s.bytesSinceIdx = 0
@@ -82,14 +90,13 @@ func (s *Segment) Append(rec *Record) (uint64, error) {
 // and streams record data using thread-safe pread syscalls without blocking concurrent appends.
 func (s *Segment) ReadAt(targetOffset uint64) (*Record, error) {
 	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if s.closed {
-		s.mu.RUnlock()
 		return nil, os.ErrClosed
 	}
 	baseOffset := s.baseOffset
 	nextOffset := s.nextOffset
 	maxBytes := s.curBytes
-	s.mu.RUnlock()
 
 	if targetOffset < baseOffset {
 		return nil, ErrOffsetPrecedesBase

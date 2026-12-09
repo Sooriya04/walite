@@ -82,6 +82,9 @@ func scanSegment(path string) (count uint64, minOff uint64, maxOff uint64, size 
 			return count, minOff, maxOff, size, fmt.Errorf("invalid header at byte %d: %w", pos, err)
 		}
 		totalLen := log.HeaderSize + keyLen + valLen
+		if int64(totalLen) > size-pos {
+			return count, minOff, maxOff, size, fmt.Errorf("truncated record at byte %d: declared %d bytes, %d remaining", pos, totalLen, size-pos)
+		}
 		buf := make([]byte, totalLen)
 		copy(buf[:log.HeaderSize], header)
 		if totalLen > log.HeaderSize {

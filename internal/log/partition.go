@@ -151,13 +151,16 @@ func (p *Partition) Sync() error {
 	}
 
 	active := p.active
-	if p.flusher != nil {
-		p.flusher.ResetUnflushed()
-	}
+	flusher := p.flusher
 	p.mu.Unlock()
 
 	if active != nil {
-		return active.Sync()
+		if err := active.Sync(); err != nil {
+			return err
+		}
+	}
+	if flusher != nil {
+		flusher.ResetUnflushed()
 	}
 	return nil
 }

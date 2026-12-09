@@ -49,7 +49,7 @@ type Index struct {
 // OpenIndex opens or creates an index file at the specified path.
 // It validates that existing files have sizes aligned to 8-byte boundaries and loads entries into memory.
 func OpenIndex(path string) (*Index, error) {
-	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0644)
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0644)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open index file: %w", err)
 	}
@@ -85,6 +85,11 @@ func OpenIndex(path string) (*Index, error) {
 				Position:       binary.BigEndian.Uint32(buf[off+4 : off+8]),
 			}
 		}
+	}
+
+	if _, err := file.Seek(0, io.SeekEnd); err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("failed to seek index file to end: %w", err)
 	}
 
 	return &Index{
@@ -129,8 +134,12 @@ func (idx *Index) WriteEntry(relativeOffset, position uint32) error {
 	n, err := idx.file.Write(buf[:])
 	if err != nil || n != EntrySize {
 		prevSize := int64(len(idx.entries) * EntrySize)
-		_ = idx.file.Truncate(prevSize)
-		_, _ = idx.file.Seek(prevSize, io.SeekStart)
+		if truncErr := idx.file.Truncate(prevSize); truncErr != nil {
+			return fmt.Errorf("failed to rollback index write (%v): %w", err, truncErr)
+		}
+		if _, seekErr := idx.file.Seek(prevSize, io.SeekStart); seekErr != nil {
+			return fmt.Errorf("failed to seek index after rollback (%v): %w", err, seekErr)
+		}
 		if err != nil {
 			return fmt.Errorf("failed to write index entry: %w", err)
 		}
@@ -163,20 +172,18 @@ func (idx *Index) ReadAt(entryIdx uint32) (IndexEntry, error) {
 // index entry whose RelativeOffset is <= targetRelOffset in O(log N) user-space steps without disk I/O.
 func (idx *Index) Lookup(targetRelOffset uint32) (IndexEntry, error) {
 	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+
 	if idx.file == nil {
-		idx.mu.RUnlock()
 		return IndexEntry{}, os.ErrClosed
 	}
 
 	n := len(idx.entries)
 	if n == 0 || targetRelOffset < idx.entries[0].RelativeOffset {
-		idx.mu.RUnlock()
 		return IndexEntry{}, ErrIndexOutOfBounds
 	}
 
 	entries := idx.entries
-	idx.mu.RUnlock()
-
 	low := 0
 	high := n - 1
 	bestIdx := 0

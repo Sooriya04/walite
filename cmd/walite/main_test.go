@@ -78,4 +78,16 @@ func TestCLI_InspectVerifyAndBench(t *testing.T) {
 	if err := runVerify([]string{dir}); err == nil {
 		t.Fatalf("expected runVerify to fail on corrupt segment, got nil")
 	}
+
+	// Corrupt header lengths to exceed file size and ensure scanSegment rejects without OOM
+	var oversizedHeader [log.HeaderSize]byte
+	oversizedHeader[20] = 0x01 // keyLen = 16MB+
+	oversizedHeader[24] = 0x01 // valLen = 16MB+
+	corruptPath := filepath.Join(t.TempDir(), "oversized.log")
+	if err := os.WriteFile(corruptPath, oversizedHeader[:], 0644); err != nil {
+		t.Fatalf("WriteFile failed: %v", err)
+	}
+	if _, _, _, _, err := scanSegment(corruptPath); err == nil {
+		t.Fatalf("expected scanSegment to reject oversized header length, got nil")
+	}
 }

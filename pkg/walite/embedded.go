@@ -48,6 +48,10 @@ func newEmbeddedBackend(dataDir string, cfg Config) (*embeddedBackend, error) {
 	om, err := consumer.OpenOffsetManager(consumer.OffsetManagerConfig{
 		Directory:       filepath.Join(dataDir, "__consumer_offsets"),
 		MaxSegmentBytes: cfg.MaxSegmentBytes,
+		Cleaner: log.CleanerConfig{
+			MaxRetentionAge: cfg.MaxRetentionAge,
+			CleanInterval:   cfg.CleanInterval,
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to open offset manager: %w", err)

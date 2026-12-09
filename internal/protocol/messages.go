@@ -113,7 +113,12 @@ func clampBytes(b []byte) []byte {
 func EncodeProduceReq(req ProduceReq) []byte {
 	topicBytes := clampBytes([]byte(req.Topic))
 	totalRecBytes := 0
+	validCount := 0
 	for _, r := range req.Records {
+		if r == nil {
+			continue
+		}
+		validCount++
 		totalRecBytes += log.HeaderSize + len(r.Key) + len(r.Value)
 	}
 
@@ -127,10 +132,13 @@ func EncodeProduceReq(req ProduceReq) []byte {
 	binary.BigEndian.PutUint32(buf[pos:pos+4], req.PartitionID)
 	pos += 4
 
-	binary.BigEndian.PutUint32(buf[pos:pos+4], uint32(len(req.Records)))
+	binary.BigEndian.PutUint32(buf[pos:pos+4], uint32(validCount))
 	pos += 4
 
 	for _, r := range req.Records {
+		if r == nil {
+			continue
+		}
 		recBytes := log.EncodeRecord(buf[pos:], r)
 		pos += len(recBytes)
 	}
@@ -259,7 +267,12 @@ func DecodeConsumeReq(data []byte) (ConsumeReq, error) {
 // EncodeConsumeResp serializes a ConsumeResp into a binary payload.
 func EncodeConsumeResp(resp ConsumeResp) []byte {
 	totalRecBytes := 0
+	validCount := 0
 	for _, r := range resp.Records {
+		if r == nil {
+			continue
+		}
+		validCount++
 		totalRecBytes += log.HeaderSize + len(r.Key) + len(r.Value)
 	}
 
@@ -267,10 +280,13 @@ func EncodeConsumeResp(resp ConsumeResp) []byte {
 	buf := make([]byte, totalLen)
 
 	binary.BigEndian.PutUint16(buf[0:2], resp.Status)
-	binary.BigEndian.PutUint32(buf[2:6], uint32(len(resp.Records)))
+	binary.BigEndian.PutUint32(buf[2:6], uint32(validCount))
 	pos := 6
 
 	for _, r := range resp.Records {
+		if r == nil {
+			continue
+		}
 		recBytes := log.EncodeRecord(buf[pos:], r)
 		pos += len(recBytes)
 	}
